@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from app.seed import SEED_ROWS
+from app.seed import SEED_REFS, SEED_ROWS
 
 
 class Store:
@@ -35,6 +35,10 @@ class Store:
                     (name, json.dumps(rows, ensure_ascii=False))
                     for name, rows in SEED_ROWS.items()
                 ],
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO cross_refs VALUES (?,?,?,?,?)",
+                SEED_REFS,
             )
 
     def connect(self):
@@ -293,6 +297,69 @@ class Store:
             "生效版本": "v1.0",
             "备注说明": f"关联污染事件 POLL-{pollution_id:04d}",
         }
+
+    def insert_module_row(self, module, fields, code_prefix):
+        """在模块中追加一行（自动分配 id 与登记编号），复用调用方事务。"""
+        db = self._active_db()
+        if db:
+            rows = self.read(db, module)
+            row = self._build_module_row(rows, fields, code_prefix)
+            rows.append(row)
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), module),
+            )
+            return row
+        with closing(self.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = self.read(conn, module)
+            row = self._build_module_row(rows, fields, code_prefix)
+            rows.append(row)
+            conn.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), module),
+            )
+            return row
+
+    @staticmethod
+    def _build_module_row(rows, fields, code_prefix):
+        new_id = max((int(r.get("id", 0)) for r in rows), default=0) + 1
+        row = {"id": new_id, "status": "草稿", "pending": True, "abnormal": False}
+        row.update(fields)
+        row.setdefault("登记编号", f"{code_prefix}-{new_id:04d}")
+        return row
+
+    def append_rectify_note(self, rectify_id, note):
+        """向整改单备注追加说明（不覆盖原有内容），复用调用方事务。"""
+        db = self._active_db()
+        if db:
+            rows = self.read(db, "rectify")
+            target = next((r for r in rows if r["id"] == rectify_id), None)
+            if target is None:
+                return None
+            self._append_note(target, note)
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), "rectify"),
+            )
+            return target
+        with closing(self.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = self.read(conn, "rectify")
+            target = next((r for r in rows if r["id"] == rectify_id), None)
+            if target is None:
+                return None
+            self._append_note(target, note)
+            conn.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), "rectify"),
+            )
+            return target
+
+    @staticmethod
+    def _append_note(row, note):
+        existing = str(row.get("备注说明") or "").strip()
+        row["备注说明"] = f"{existing}；{note}" if existing else note
 
     def link_sample_to_route(self, sample_id, route_id):
         """Link a water sample record to a patrol route."""

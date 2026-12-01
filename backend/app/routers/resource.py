@@ -15,6 +15,7 @@ from app.store import store
 from app.services.offline_sync import OfflineSyncService
 from app.services.patrol_route import PatrolRouteService
 from app.services.pollution import PollutionService
+from app.services.rectify_auth import RectifyAuthService
 from app.services.water_sample import WaterSampleService
 from app.services.photo import PhotoService
 from app.services.species import SpeciesService
@@ -186,6 +187,55 @@ def link_species_to_route(species_id: int, route_id: int = Query(...)) -> Action
         return ActionResult(ok=False, message="物种记录或路线不存在")
     store.link_species_to_route(species_id, route_id)
     return ActionResult(ok=True, message="物种记录已关联到巡护路线")
+
+
+# ═══════════════════════════════════════════════════════
+# 整改授权回执 API（会议端签领派发 / 改签，整改督办授权查询）
+# ═══════════════════════════════════════════════════════
+
+@router.post("/cross/meeting/{meeting_id}/claim", response_model=ActionResult)
+def send_meeting_claim(
+    meeting_id: int,
+    unit: str = Query(...),
+    claimant: str = Query(default=""),
+    idem_key: str = Query(default=""),
+    item: str = Query(default=""),
+) -> ActionResult:
+    """从会议端为决议事项发送签领请求，生成整改授权回执与验收申请。
+    idem_key 为客户端签领标识：断网重发同一签领只产生一份授权。"""
+    svc = RectifyAuthService()
+    receipt, message = svc.send_claim(meeting_id, unit, claimant, idem_key, item)
+    return ActionResult(ok=receipt is not None, message=message, entry=receipt)
+
+
+@router.post("/cross/meeting/{meeting_id}/reassign", response_model=ActionResult)
+def reassign_meeting_claim(
+    meeting_id: int,
+    unit: str = Query(...),
+    operator: str = Query(default=""),
+) -> ActionResult:
+    """会议负责人把决议事项的承办权改签给另一单位。
+    旧回执的确认人与协办过程保留，接班单位获得新回执与验收申请。"""
+    svc = RectifyAuthService()
+    receipt, message = svc.reassign_for_meeting(meeting_id, unit, operator)
+    return ActionResult(ok=receipt is not None, message=message, entry=receipt)
+
+
+@router.get("/cross/meeting/{meeting_id}/receipts")
+def meeting_receipts(meeting_id: int) -> list[dict[str, Any]]:
+    """查看会议决议事项的承办归属：哪项整改由谁接手。"""
+    svc = RectifyAuthService()
+    receipts = svc.receipts_for_meeting(meeting_id)
+    if receipts is None:
+        raise HTTPException(status_code=404, detail=f"会议记录 {meeting_id} 不存在或已归档")
+    return receipts
+
+
+@router.get("/cross/rectify/authorizations")
+def rectify_authorizations(unit: str = Query(default="")) -> list[dict[str, Any]]:
+    """整改督办逐单授权状态：当前授权单位、本单位材料能否继续提交、材料归属。"""
+    svc = RectifyAuthService()
+    return svc.authorization_view(unit)
 
 
 # ═══════════════════════════════════════════════════════

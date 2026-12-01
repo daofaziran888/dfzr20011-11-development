@@ -14,6 +14,7 @@ from app.services.offline_sync import OfflineSyncService
 from app.services.dispatch import DispatchService
 from app.services.report import ReportService
 from app.services.rectify import RectifyService
+from app.services.rectify_auth import RectifyAuthService
 from app.services.season_report import SeasonReportService
 from app.services.baseline import BaselineService
 from app.services.warning import WarningService
@@ -34,6 +35,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "dispatch": DispatchService(),
     "report": ReportService(),
     "rectify": RectifyService(),
+    "rectify_auth": RectifyAuthService(),
     "season_report": SeasonReportService(),
     "baseline": BaselineService(),
     "warning": WarningService(),

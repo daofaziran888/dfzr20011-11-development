@@ -1,4 +1,5 @@
-"""离线同步领域服务：真实实现离线队列，处理断网回传数据。"""
+"""离线同步领域服务：真实实现离线队列，处理断网回传数据。
+会议签领请求（rectify_auth_claim）按签领标识幂等写入，同一签领只产生一份授权。"""
 from __future__ import annotations
 
 import json
@@ -6,7 +7,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.services.base import BaseModuleService
+from app.services.rectify_auth import RectifyAuthService
 from app.store import store
+
+CLAIM_MODULE = "rectify_auth_claim"
 
 
 class OfflineSyncService(BaseModuleService):
@@ -24,6 +28,30 @@ class OfflineSyncService(BaseModuleService):
         """接收离线批量数据：按模块分类暂存，逐条写入目标模块。"""
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         results = {"received": len(batch_data), "synced": 0, "failed": 0, "errors": []}
+
+        # 会议签领请求单独走授权回执服务，按签领标识幂等（断网重发不重复授权）
+        claim_items = [item for item in batch_data if item.get("_module") == CLAIM_MODULE]
+        batch_data = [item for item in batch_data if item.get("_module") != CLAIM_MODULE]
+        auth_svc = RectifyAuthService()
+        for item in claim_items:
+            try:
+                meeting_id = int(item.get("_meeting_id") or 0)
+            except (TypeError, ValueError):
+                results["failed"] += 1
+                results["errors"].append("签领回传失败：_meeting_id 无效")
+                continue
+            receipt, message = auth_svc.send_claim(
+                meeting_id,
+                str(item.get("承办单位", "")),
+                str(item.get("签领人", "")),
+                str(item.get("_idem_key", "")),
+                str(item.get("整改事项", "")),
+            )
+            if receipt is None:
+                results["failed"] += 1
+                results["errors"].append(f"签领回传失败：{message}")
+            else:
+                results["synced"] += 1
 
         # 按模块分组，跳过无效项
         by_module: dict[str, list[dict[str, Any]]] = {}

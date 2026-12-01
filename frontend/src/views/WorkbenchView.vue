@@ -74,6 +74,9 @@
       </tbody>
     </table></div>
 
+    <MeetingAuthPanel v-if="meta.key === 'meeting'" :rows="rows" />
+    <RectifyAuthGate v-if="meta.key === 'rectify'" :rows="rows" />
+
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
@@ -109,6 +112,8 @@ import {
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
 import { enqueueOffline, isOnline, getOfflineQueue, syncOfflineQueue } from '@/utils/offline-queue'
+import MeetingAuthPanel from '@/views/extensions/MeetingAuthPanel.vue'
+import RectifyAuthGate from '@/views/extensions/RectifyAuthGate.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)

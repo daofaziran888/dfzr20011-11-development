@@ -37,3 +37,22 @@ export type OverviewResult = {
   cards: { label: string; value: number }[]
   modules: { name: string; created: number; pending: number; abnormal: number }[]
 }
+
+/** 整改督办逐单授权状态：现场据此判断材料能否继续提交。 */
+export type RectifyAuthView = {
+  rectify_id: number
+  整改事项: string
+  决议事项: string
+  回执编号: string
+  回执状态: string
+  当前授权单位: string
+  本单位可继续提交: boolean
+  提示: string
+  材料归属: {
+    整改单编号: string
+    责任单位: string
+    状态: string
+    验收结果: string
+    回执编号: string
+  }[]
+}
